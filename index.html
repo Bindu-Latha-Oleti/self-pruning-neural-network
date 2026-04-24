@@ -4,9 +4,428 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Self-Pruning Neural Network — Technical Report</title>
-  <link rel="stylesheet" href="style.css" />
+  <style>
+    /* ═══════════════════════════════════════════════════════════════
+   Self-Pruning Neural Network — Report Stylesheet
+   Aesthetic: Scientific / Technical — dark-mode research paper
+   ═══════════════════════════════════════════════════════════════ */
+
+@import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Sans:wght@300;400;600;700&family=IBM+Plex+Mono:wght@400;600&display=swap');
+
+/* ── CSS Variables ───────────────────────────────────────────── */
+:root {
+  --bg:          #0d1117;
+  --surface:     #161b22;
+  --surface2:    #21262d;
+  --border:      #30363d;
+  --accent:      #58a6ff;
+  --accent2:     #f78166;
+  --accent3:     #3fb950;
+  --text:        #e6edf3;
+  --text-muted:  #8b949e;
+  --code-bg:     #1e2530;
+  --highlight:   #ffa657;
+  --radius:      8px;
+  --font-body:   'IBM Plex Sans', sans-serif;
+  --font-mono:   'IBM Plex Mono', 'Space Mono', monospace;
+  --font-title:  'Space Mono', monospace;
+  --max-w:       900px;
+}
+
+/* ── Reset ───────────────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+/* ── Base ────────────────────────────────────────────────────── */
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.7;
+  padding-bottom: 80px;
+}
+
+/* ── Header / Hero ───────────────────────────────────────────── */
+.hero {
+  background: linear-gradient(135deg, #0d1117 0%, #1a2332 50%, #0d1117 100%);
+  border-bottom: 1px solid var(--border);
+  padding: 60px 24px 48px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero::before {
+  content: '';
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 600px 300px at 20% 50%, rgba(88,166,255,.06) 0%, transparent 70%),
+    radial-gradient(ellipse 400px 200px at 80% 30%, rgba(63,185,80,.05) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.hero-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid rgba(88,166,255,.4);
+  border-radius: 20px;
+  padding: 4px 14px;
+  margin-bottom: 20px;
+}
+
+.hero h1 {
+  font-family: var(--font-title);
+  font-size: clamp(24px, 4vw, 40px);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--text);
+  max-width: 700px;
+  margin: 0 auto 16px;
+}
+
+.hero h1 span { color: var(--accent); }
+
+.hero p {
+  color: var(--text-muted);
+  font-size: 15px;
+  max-width: 560px;
+  margin: 0 auto 28px;
+}
+
+.hero-meta {
+  display: flex;
+  justify-content: center;
+  gap: 24px;
+  flex-wrap: wrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.hero-meta span { display: flex; align-items: center; gap: 6px; }
+.hero-meta .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent3); }
+
+/* ── Layout ──────────────────────────────────────────────────── */
+.container {
+  max-width: var(--max-w);
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* ── Nav ─────────────────────────────────────────────────────── */
+nav {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(13, 17, 23, 0.95);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+  padding: 0 24px;
+}
+
+.nav-inner {
+  max-width: var(--max-w);
+  margin: 0 auto;
+  display: flex;
+  gap: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.nav-inner::-webkit-scrollbar { display: none; }
+
+nav a {
+  display: inline-block;
+  padding: 14px 16px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+  text-decoration: none;
+  letter-spacing: .5px;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  transition: color .2s, border-color .2s;
+}
+
+nav a:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* ── Sections ────────────────────────────────────────────────── */
+section {
+  padding: 56px 0 0;
+}
+
+.section-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+
+h2 {
+  font-family: var(--font-title);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 24px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+h3 {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+  margin: 28px 0 12px;
+}
+
+p { color: var(--text-muted); margin-bottom: 14px; }
+p strong { color: var(--text); }
+
+/* ── Cards ───────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  margin-bottom: 20px;
+}
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.stat-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px 24px;
+  text-align: center;
+}
+
+.stat-card .value {
+  font-family: var(--font-mono);
+  font-size: 28px;
+  font-weight: 700;
+  color: var(--accent);
+  display: block;
+  margin-bottom: 4px;
+}
+
+.stat-card .label {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+/* ── Results table ───────────────────────────────────────────── */
+.results-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  margin: 20px 0 28px;
+}
+
+.results-table th {
+  background: var(--surface2);
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  padding: 12px 16px;
+  text-align: left;
+  border-bottom: 2px solid var(--border);
+}
+
+.results-table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+}
+
+.results-table tr:hover td { background: rgba(88,166,255,.04); }
+
+.badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.badge-low    { background: rgba(63,185,80,.15);  color: var(--accent3); }
+.badge-med    { background: rgba(247,129,102,.15); color: var(--accent2); }
+.badge-high   { background: rgba(88,166,255,.15);  color: var(--accent); }
+
+/* ── Code blocks ─────────────────────────────────────────────── */
+pre {
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 20px;
+  overflow-x: auto;
+  margin: 16px 0 24px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+code {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  background: var(--code-bg);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--highlight);
+}
+
+pre code {
+  background: none;
+  padding: 0;
+  color: var(--text);
+}
+
+/* Syntax-like colouring (manual) */
+.kw  { color: #ff7b72; }  /* keywords */
+.fn  { color: #d2a8ff; }  /* functions */
+.cm  { color: #8b949e; font-style: italic; } /* comments */
+.st  { color: #a5d6ff; }  /* strings */
+.nu  { color: #79c0ff; }  /* numbers */
+
+/* ── Math box ────────────────────────────────────────────────── */
+.math-box {
+  background: var(--surface2);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+  padding: 18px 20px;
+  font-family: var(--font-mono);
+  font-size: 15px;
+  margin: 20px 0;
+  color: var(--text);
+}
+
+.math-box .eq { color: var(--accent); font-weight: 700; display: block; margin-bottom: 6px; }
+.math-box small { color: var(--text-muted); font-size: 12px; }
+
+/* ── Plots ───────────────────────────────────────────────────── */
+.plot-container {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin: 20px 0 28px;
+}
+
+.plot-container img {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.plot-caption {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* ── Interview bullets ───────────────────────────────────────── */
+.bullet-list {
+  list-style: none;
+  margin: 0 0 24px;
+  padding: 0;
+}
+
+.bullet-list li {
+  display: flex;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.bullet-list li:last-child { border-bottom: none; }
+
+.bullet-list .num {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--accent);
+  background: rgba(88,166,255,.12);
+  border-radius: 4px;
+  padding: 2px 8px;
+  min-width: 32px;
+  height: fit-content;
+  text-align: center;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.bullet-list strong { color: var(--text); }
+
+/* ── Trade-off bar ───────────────────────────────────────────── */
+.tradeoff-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  background: var(--surface2);
+  border-radius: var(--radius);
+  margin: 10px 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+
+.tradeoff-bar .lam { color: var(--accent); min-width: 80px; }
+.bar-track {
+  flex: 1;
+  height: 8px;
+  background: var(--border);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.bar-fill { height: 100%; border-radius: 4px; transition: width .3s; }
+.bar-fill.acc   { background: var(--accent3); }
+.bar-fill.spar  { background: var(--accent2); }
+.tradeoff-bar .val { min-width: 50px; text-align: right; color: var(--text); }
+
+/* ── Footer ──────────────────────────────────────────────────── */
+footer {
+  margin-top: 80px;
+  padding: 32px 24px;
+  border-top: 1px solid var(--border);
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+footer a { color: var(--accent); text-decoration: none; }
+
+/* ── Responsive ──────────────────────────────────────────────── */
+@media (max-width: 600px) {
+  .hero { padding: 40px 16px 32px; }
+  .container { padding: 0 16px; }
+  pre { font-size: 12px; }
+  .results-table { font-size: 12px; }
+  .results-table th, .results-table td { padding: 10px 10px; }
+}
+  </style>
 </head>
 <body>
+
 
 <!-- ══════════════════════ HERO ══════════════════════════════════ -->
 <div class="hero">
@@ -32,8 +451,7 @@
     <a href="#results">Results</a>
     <a href="#analysis">Analysis</a>
     <a href="#plots">Plots</a>
-    <a href="#interview">Interview Guide</a>
-    <a href="#code">Code</a>
+
   </div>
 </nav>
 
@@ -393,148 +811,6 @@ SelfPruningNet(
 </div>
 </section>
 
-<!-- ══════════════════════ INTERVIEW ══════════════════════════════ -->
-<section id="interview">
-<div class="container">
-  <div class="section-label">07 — Presentation Guide</div>
-  <h2>How to Explain This in an Interview</h2>
-
-  <p>
-    Use the following talking points. Each one is a simple, memorable
-    analogy that non-ML engineers can also follow.
-  </p>
-
-  <ul class="bullet-list">
-    <li>
-      <span class="num">01</span>
-      <span>
-        <strong>The light-switch analogy.</strong>
-        "Imagine every weight in the neural network has a small dimmer switch
-        in front of it.  If the switch is fully off, the weight has no effect —
-        it's as if the connection doesn't exist.  Our network learns which
-        switches to turn off."
-      </span>
-    </li>
-    <li>
-      <span class="num">02</span>
-      <span>
-        <strong>Why during training, not after?</strong>
-        "Traditional pruning trains a big model, then cuts it.  We're asking
-        the network to budget its own capacity from the start — it can focus
-        on the connections that matter most rather than wasting capacity on
-        noise that gets pruned later anyway."
-      </span>
-    </li>
-    <li>
-      <span class="num">03</span>
-      <span>
-        <strong>Why sigmoid for the gate?</strong>
-        "We need a gate value between 0 and 1, and we need gradients to flow
-        through it.  Sigmoid is smooth and differentiable everywhere, so
-        back-propagation can train the gate just like any other weight.
-        A hard 0/1 step function would kill the gradient."
-      </span>
-    </li>
-    <li>
-      <span class="num">04</span>
-      <span>
-        <strong>Why L1 causes exact zeros (not just small values).</strong>
-        "L2 regularisation gives a gradient proportional to the value itself —
-        so as the gate gets small, the push toward zero gets weaker too.
-        L1 gives a <em>constant</em> gradient regardless of how small the
-        value is.  The force never relents, so gates either survive with the
-        help of the classification gradient or get driven all the way to zero."
-      </span>
-    </li>
-    <li>
-      <span class="num">05</span>
-      <span>
-        <strong>What does λ control?</strong>
-        "Lambda is the volume knob on the pruning pressure.
-        Turn it up: aggressive pruning, sparser model, potentially lower accuracy.
-        Turn it down: conservative pruning, denser model, higher accuracy.
-        Finding the right λ is a hyperparameter search problem."
-      </span>
-    </li>
-    <li>
-      <span class="num">06</span>
-      <span>
-        <strong>What's the practical benefit?</strong>
-        "A 90%-sparse network has only ~170k active weights instead of 1.7M.
-        This translates directly to faster inference, lower memory footprint,
-        and better generalisability — all automatically discovered by the
-        training process without any manual architecture search."
-      </span>
-    </li>
-  </ul>
-</div>
-</section>
-
-<!-- ══════════════════════ CODE ════════════════════════════════════ -->
-<section id="code">
-<div class="container">
-  <div class="section-label">08 — Implementation</div>
-  <h2>Core Code Snippets</h2>
-
-  <h3>PrunableLinear — the key layer</h3>
-  <div class="card">
-<pre><code><span class="kw">class</span> <span class="fn">PrunableLinear</span>(nn.Module):
-    <span class="kw">def</span> <span class="fn">__init__</span>(self, in_features, out_features):
-        super().__init__()
-        self.weight = nn.Parameter(torch.empty(out_features, in_features))
-        self.bias   = nn.Parameter(torch.zeros(out_features))
-
-        <span class="cm"># One gate_score per weight – initialised to 0 → sigmoid(0) = 0.5</span>
-        self.gate_scores = nn.Parameter(
-            torch.zeros(out_features, in_features)
-        )
-        nn.init.kaiming_uniform_(self.weight, a=<span class="nu">0.01</span>)
-
-    <span class="kw">def</span> <span class="fn">forward</span>(self, x):
-        gates         = torch.sigmoid(self.gate_scores)  <span class="cm"># → (0, 1)</span>
-        pruned_w      = self.weight * gates               <span class="cm"># element-wise</span>
-        <span class="kw">return</span> F.linear(x, pruned_w, self.bias)          <span class="cm"># standard op</span></code></pre>
-  </div>
-
-  <h3>Loss function</h3>
-  <div class="card">
-<pre><code><span class="cm"># In the training loop:</span>
-logits      = model(images)
-cls_loss    = criterion(logits, labels)           <span class="cm"># cross-entropy</span>
-sparse_loss = model.compute_sparsity_loss()       <span class="cm"># Σ sigmoid(gate_scores)</span>
-loss        = cls_loss + lam * sparse_loss        <span class="cm"># total objective
-
-# Backprop updates BOTH weight AND gate_scores</span>
-optimizer.zero_grad()
-loss.backward()
-optimizer.step()</code></pre>
-  </div>
-
-  <h3>Sparsity metric</h3>
-  <div class="card">
-<pre><code><span class="kw">def</span> <span class="fn">compute_sparsity</span>(model, threshold=<span class="nu">1e-2</span>):
-    total = pruned = <span class="nu">0</span>
-    <span class="kw">for</span> m <span class="kw">in</span> model.modules():
-        <span class="kw">if</span> isinstance(m, PrunableLinear):
-            gates  = m.get_gates()          <span class="cm"># detached sigmoid values</span>
-            total  += gates.numel()
-            pruned += (gates &lt; threshold).sum().item()
-    <span class="kw">return</span> <span class="nu">100.0</span> * pruned / total</code></pre>
-  </div>
-
-  <h3>Quick start</h3>
-  <div class="card">
-<pre><code><span class="cm"># Install dependencies</span>
-pip install -r requirements.txt
-
-<span class="cm"># Run all three lambda experiments (auto-downloads CIFAR-10)</span>
-python scripts/run_experiments.py
-
-<span class="cm"># Run unit tests</span>
-pytest tests/test_model.py -v</code></pre>
-  </div>
-</div>
-</section>
 
 <!-- ══════════════════════ FOOTER ════════════════════════════════ -->
 <footer>

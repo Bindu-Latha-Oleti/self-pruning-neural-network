@@ -1,8 +1,10 @@
+
 """
 run_experiments.py
 ------------------
-Main entry point.  Trains the self-pruning network for three λ values,
-prints a results table, generates all plots, and saves a JSON summary.
+Main entry point. Trains the self-pruning network for three λ values,
+prints a results table, generates plots, and saves a JSON summary
+that can be consumed by index.html.
 
 Usage
 -----
@@ -10,9 +12,9 @@ Usage
 
 Outputs
 -------
-    outputs/plots/gate_histograms.png
-    outputs/plots/loss_curves.png
-    outputs/results/results_summary.json
+    assets/gate_histograms.png
+    assets/loss_curves.png
+    .dist/results_summary.json
 """
 
 import sys
@@ -23,8 +25,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from src.model  import SelfPruningNet
-from src.train  import train_model
+from src.model import SelfPruningNet
+from src.train import train_model
 from src.evaluate import (
     plot_gate_histograms,
     plot_loss_curves,
@@ -37,19 +39,22 @@ from src.utils import (
     save_results,
 )
 
-
 # ── Configuration ─────────────────────────────────────────────────────────────
-LAMBDA_VALUES = [0.0001, 0.001, 0.01]   # low / medium / high sparsity
+LAMBDA_VALUES = [0.0001, 0.001, 0.01]
 EPOCHS        = 15
 BATCH_SIZE    = 128
 LEARNING_RATE = 1e-3
 SEED          = 42
 DATA_DIR      = "./data"
 
+# ── Output Paths (UPDATED) ───────────────────────────────────────────────────
+PLOTS_DIR   = "assets"   # for images used by index.html
+RESULTS_DIR = ".dist"    # for JSON data used by frontend
+
 
 # ═════════════════════════════════════════════════════════════════════════════
 def main():
-    # ── Setup ─────────────────────────────────────────────────────────────────
+    # ── Setup ────────────────────────────────────────────────────────────────
     set_seed(SEED)
     device = get_device()
 
@@ -57,19 +62,24 @@ def main():
     print("  SELF-PRUNING NEURAL NETWORK – EXPERIMENT RUNNER")
     print("═"*60)
 
-    # ── Load data once; reuse across all experiments ───────────────────────
+    # ── Load data ────────────────────────────────────────────────────────────
     print("\n[main] Loading CIFAR-10 …")
     train_loader, test_loader = get_cifar10_loaders(
         data_dir=DATA_DIR,
         batch_size=BATCH_SIZE,
     )
-    print(f"[main] Train batches: {len(train_loader)}  |  Test batches: {len(test_loader)}")
+    print(f"[main] Train batches: {len(train_loader)} | Test batches: {len(test_loader)}")
 
-    # ── Run experiments ────────────────────────────────────────────────────
+    # ── Run experiments ──────────────────────────────────────────────────────
     experiment_results = []
 
     for lam in LAMBDA_VALUES:
-        set_seed(SEED)   # same init for fair comparison
+        print("\n" + "─"*60)
+        print(f"  Training with λ = {lam}")
+        print("─"*60)
+
+        set_seed(SEED)  # ensure fair comparison
+
         result = train_model(
             lam=lam,
             train_loader=train_loader,
@@ -79,55 +89,64 @@ def main():
             device=device,
             verbose=True,
         )
+
         experiment_results.append(result)
 
-    # ── Print summary table ────────────────────────────────────────────────
+    # ── Print summary table ──────────────────────────────────────────────────
     print("\n" + "═"*60)
     print("  RESULTS SUMMARY")
     print_results_table(experiment_results)
 
-    # ── Generate plots ─────────────────────────────────────────────────────
+    # ── Create output directories ────────────────────────────────────────────
+    os.makedirs(PLOTS_DIR, exist_ok=True)
+    os.makedirs(RESULTS_DIR, exist_ok=True)
+
+    # ── Generate plots ───────────────────────────────────────────────────────
     print("\n[main] Generating plots …")
-    os.makedirs("outputs/plots", exist_ok=True)
-    os.makedirs("report/assets", exist_ok=True)
 
     plot_gate_histograms(
         experiment_results,
-        save_path="outputs/plots/gate_histograms.png",
+        save_path=os.path.join(PLOTS_DIR, "gate_histograms.png"),
     )
+
     plot_loss_curves(
         experiment_results,
-        save_path="outputs/plots/loss_curves.png",
+        save_path=os.path.join(PLOTS_DIR, "loss_curves.png"),
     )
 
-    # Copy plots to report assets folder as well
-    import shutil
-    for fname in ["gate_histograms.png", "loss_curves.png"]:
-        shutil.copy(f"outputs/plots/{fname}", f"report/assets/{fname}")
-
-    # ── Save JSON results (serialise numpy arrays) ─────────────────────────
+    # ── Prepare JSON summary ─────────────────────────────────────────────────
     summary = []
+
     for r in experiment_results:
+        hist_counts, hist_bins = np.histogram(
+            r["gate_values"], bins=60, range=(0, 1)
+        )
+
         summary.append({
             "lam":           r["lam"],
             "test_accuracy": r["test_accuracy"],
             "sparsity":      r["sparsity"],
             "history":       r["history"],
-            # store gate histogram bins for potential later use
             "gate_histogram": {
-                "counts":    np.histogram(r["gate_values"], bins=60, range=(0,1))[0].tolist(),
-                "bin_edges": np.histogram(r["gate_values"], bins=60, range=(0,1))[1].tolist(),
+                "counts": hist_counts.tolist(),
+                "bin_edges": hist_bins.tolist(),
             }
         })
 
-    save_results({"experiments": summary}, "outputs/results/results_summary.json")
+    # ── Save JSON for frontend ───────────────────────────────────────────────
+    save_results(
+        {"experiments": summary},
+        os.path.join(RESULTS_DIR, "results_summary.json")
+    )
 
+    # ── Done ────────────────────────────────────────────────────────────────
     print("\n[main] All done! ✓")
-    print("  • outputs/plots/gate_histograms.png")
-    print("  • outputs/plots/loss_curves.png")
-    print("  • outputs/results/results_summary.json")
-    print("  • Open report/index.html in a browser for the full report\n")
+    print("  • assets/gate_histograms.png")
+    print("  • assets/loss_curves.png")
+    print("  • .dist/results_summary.json")
+    print("  • Open index.html in browser (use local server)\n")
 
 
 if __name__ == "__main__":
     main()
+
