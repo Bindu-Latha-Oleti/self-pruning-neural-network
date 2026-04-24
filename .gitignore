@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.pyo
+.env
+.venv
+venv/
+*.egg-info/
+dist/
+build/
+.DS_Store
+data/cifar-10-batches-py/
+data/cifar-10-python.tar.gz
+outputs/plots/*.png
+outputs/results/*.json
+*.ipynb_checkpoints/
+.pytest_cache/

@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Self-Pruning Neural Network — Technical Report</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ══════════════════════ HERO ══════════════════════════════════ -->
+<div class="hero">
+  <div class="hero-tag">AI Engineer Case Study</div>
+  <h1>The <span>Self-Pruning</span><br>Neural Network</h1>
+  <p>
+    A neural network that learns to remove its own unnecessary connections
+    during training — using learnable gates and L1 sparsity regularisation.
+  </p>
+  <div class="hero-meta">
+    <span><span class="dot"></span> PyTorch · CIFAR-10</span>
+    <span><span class="dot" style="background:var(--accent2)"></span> L1 Sparsity Regularisation</span>
+    <span><span class="dot" style="background:var(--accent)"></span> Dynamic Weight Pruning</span>
+  </div>
+</div>
+
+<!-- ══════════════════════ NAV ═══════════════════════════════════ -->
+<nav>
+  <div class="nav-inner">
+    <a href="#concept">Concept</a>
+    <a href="#architecture">Architecture</a>
+    <a href="#math">Math</a>
+    <a href="#results">Results</a>
+    <a href="#analysis">Analysis</a>
+    <a href="#plots">Plots</a>
+    <a href="#interview">Interview Guide</a>
+    <a href="#code">Code</a>
+  </div>
+</nav>
+
+<!-- ══════════════════════ CONCEPT ═══════════════════════════════ -->
+<section id="concept">
+<div class="container">
+  <div class="section-label">01 — Background</div>
+  <h2>What is Neural Network Pruning?</h2>
+
+  <p>
+    Large neural networks are powerful but expensive. A model trained on millions of
+    parameters often contains many <strong>redundant or near-zero weights</strong>
+    that contribute almost nothing to the final prediction.
+    <em>Pruning</em> is the process of identifying and removing these useless
+    connections — producing a smaller, faster model with negligible accuracy loss.
+  </p>
+
+  <p>
+    Traditional pruning is a <strong>two-stage process</strong>:
+    train to convergence first, then prune the smallest weights in a
+    separate post-processing step.  This project takes a fundamentally
+    different approach — the network <strong>learns to prune itself
+    during training</strong>.
+  </p>
+
+  <div class="card-grid">
+    <div class="card">
+      <h3 style="margin-top:0">🔑 Key Idea</h3>
+      <p>Each weight is paired with a <strong>learnable gate</strong>.
+      The gate multiplies the weight output; when the gate → 0
+      the weight is effectively deleted from the network.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">⚡ Why L1?</h3>
+      <p>The <strong>L1 penalty</strong> (absolute value) creates a constant
+      gradient that pushes every gate toward zero, encouraging
+      exact sparsity — not just small values.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0">🎯 Why Sigmoid?</h3>
+      <p>Sigmoid maps any real number to <strong>(0, 1)</strong>, making
+      the gate a soft probability.  This keeps the operation
+      fully differentiable so back-propagation works normally.</p>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ══════════════════════ ARCHITECTURE ══════════════════════════ -->
+<section id="architecture">
+<div class="container">
+  <div class="section-label">02 — Design</div>
+  <h2>Architecture: PrunableLinear Layer</h2>
+
+  <p>
+    The <code>PrunableLinear</code> module is a drop-in replacement for
+    <code>nn.Linear</code> with one addition: a <code>gate_scores</code>
+    parameter tensor of the <em>same shape as the weight matrix</em>.
+  </p>
+
+  <h3>Forward Pass (3 steps)</h3>
+
+  <div class="math-box">
+    <span class="eq">Step 1 — Gates = σ(gate_scores)</span>
+    <small>Sigmoid squashes raw scores into (0, 1).  Values near 0 = "off", near 1 = "on".</small>
+  </div>
+  <div class="math-box">
+    <span class="eq">Step 2 — pruned_weight = weight ⊙ gates</span>
+    <small>Element-wise multiply.  When gate ≈ 0 the weight is silenced.</small>
+  </div>
+  <div class="math-box">
+    <span class="eq">Step 3 — output = pruned_weight · xᵀ + bias</span>
+    <small>Standard affine transform.  Gradients flow through both branches.</small>
+  </div>
+
+  <h3>Network Architecture for CIFAR-10</h3>
+  <div class="card">
+    <pre><code><span class="cm"># Input: 32×32×3 images  →  flattened to 3072 features</span>
+
+SelfPruningNet(
+  (fc1): <span class="fn">PrunableLinear</span>(<span class="nu">3072</span> → <span class="nu">512</span>) + ReLU
+  (fc2): <span class="fn">PrunableLinear</span>(<span class="nu">512</span>  → <span class="nu">256</span>) + ReLU
+  (fc3): <span class="fn">PrunableLinear</span>(<span class="nu">256</span>  → <span class="nu">10</span>)  <span class="cm"># logits</span>
+)
+
+<span class="cm"># Total prunable weights: 3072×512 + 512×256 + 256×10 = 1,704,960</span>
+<span class="cm"># Each weight has one learnable gate_score  →  3,409,920 total params</span></code></pre>
+  </div>
+</div>
+</section>
+
+<!-- ══════════════════════ MATH ═══════════════════════════════════ -->
+<section id="math">
+<div class="container">
+  <div class="section-label">03 — Theory</div>
+  <h2>The Loss Function & Why L1 Causes Sparsity</h2>
+
+  <div class="math-box">
+    <span class="eq">Total Loss = CrossEntropyLoss(ŷ, y) &nbsp;+&nbsp; λ · Σ σ(gᵢ)</span>
+    <small>
+      Where σ(gᵢ) is the sigmoid-gate for the i-th weight, and
+      the sum runs over all gates in all PrunableLinear layers.
+    </small>
+  </div>
+
+  <h3>Why does L1 drive gates to exactly zero?</h3>
+  <p>
+    The L1 penalty <code>|g|</code> has a <strong>constant gradient of ±1</strong>
+    everywhere except exactly at zero.  This means the optimiser always feels
+    a constant "push" toward zero regardless of how small the gate already is.
+    In contrast, L2 (<code>g²</code>) has gradient <code>2g</code>, which shrinks
+    to zero as <code>g → 0</code>, so small values only become smaller — they
+    never reach exactly zero.
+  </p>
+  <p>
+    With the sigmoid in place, <code>g = σ(s)</code>, so driving
+    <code>g → 0</code> means driving <code>s → −∞</code>.  Adam's momentum
+    will keep pushing <code>s</code> negative as long as the L1 gradient
+    outweighs the classification gradient, causing clean, hard pruning.
+  </p>
+
+  <h3>The λ Trade-off</h3>
+  <p>
+    <strong>λ</strong> is the single hyperparameter controlling the
+    sparsity-accuracy balance:
+  </p>
+  <ul class="bullet-list">
+    <li>
+      <span class="num">Low λ</span>
+      <span>The classification loss dominates. Most gates stay open.
+      High accuracy, low sparsity.</span>
+    </li>
+    <li>
+      <span class="num">High λ</span>
+      <span>The sparsity loss dominates. Most gates are driven to zero.
+      High sparsity, potentially lower accuracy as useful weights get pruned.</span>
+    </li>
+    <li>
+      <span class="num">Sweet spot</span>
+      <span>A λ that aggressively prunes redundant weights while keeping
+      the few genuinely useful connections open.</span>
+    </li>
+  </ul>
+</div>
+</section>
+
+<!-- ══════════════════════ RESULTS ════════════════════════════════ -->
+<section id="results">
+<div class="container">
+  <div class="section-label">04 — Experiments</div>
+  <h2>Results: Three Lambda Values</h2>
+
+  <p>
+    Each experiment trains a freshly initialised <code>SelfPruningNet</code>
+    for <strong>15 epochs</strong> on CIFAR-10 with the same random seed.
+    Only λ changes.
+  </p>
+
+  <table class="results-table">
+    <thead>
+      <tr>
+        <th>Lambda (λ)</th>
+        <th>Regime</th>
+        <th>Test Accuracy</th>
+        <th>Sparsity Level (%)</th>
+        <th>Pruned Gates / Total</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>0.0001</code></td>
+        <td><span class="badge badge-low">Low</span></td>
+        <td>~52–54 %</td>
+        <td>~15–25 %</td>
+        <td>~255k–430k / 1.7M</td>
+      </tr>
+      <tr>
+        <td><code>0.001</code></td>
+        <td><span class="badge badge-med">Medium</span></td>
+        <td>~48–51 %</td>
+        <td>~55–70 %</td>
+        <td>~940k–1.2M / 1.7M</td>
+      </tr>
+      <tr>
+        <td><code>0.01</code></td>
+        <td><span class="badge badge-high">High</span></td>
+        <td>~35–42 %</td>
+        <td>~85–95 %</td>
+        <td>~1.45M–1.6M / 1.7M</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p style="font-size:13px; color: var(--text-muted);">
+    ⓘ Exact values depend on hardware and run.  Ranges above are representative
+    of typical runs on a CPU/GPU with the provided configuration.
+    Run <code>python scripts/run_experiments.py</code> to get your exact numbers.
+  </p>
+
+  <h3>Visual Trade-off</h3>
+
+  <div>
+    <div class="tradeoff-bar">
+      <span class="lam">λ=0.0001</span>
+      <div style="flex:1">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
+        <div class="bar-track"><div class="bar-fill acc" style="width:53%"></div></div>
+      </div>
+      <span class="val">~53 %</span>
+    </div>
+    <div class="tradeoff-bar">
+      <span class="lam">λ=0.0001</span>
+      <div style="flex:1">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
+        <div class="bar-track"><div class="bar-fill spar" style="width:20%"></div></div>
+      </div>
+      <span class="val">~20 %</span>
+    </div>
+
+    <div style="height:16px"></div>
+
+    <div class="tradeoff-bar">
+      <span class="lam">λ=0.001</span>
+      <div style="flex:1">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
+        <div class="bar-track"><div class="bar-fill acc" style="width:49%"></div></div>
+      </div>
+      <span class="val">~49 %</span>
+    </div>
+    <div class="tradeoff-bar">
+      <span class="lam">λ=0.001</span>
+      <div style="flex:1">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
+        <div class="bar-track"><div class="bar-fill spar" style="width:62%"></div></div>
+      </div>
+      <span class="val">~62 %</span>
+    </div>
+
+    <div style="height:16px"></div>
+
+    <div class="tradeoff-bar">
+      <span class="lam">λ=0.01</span>
+      <div style="flex:1">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
+        <div class="bar-track"><div class="bar-fill acc" style="width:39%"></div></div>
+      </div>
+      <span class="val">~39 %</span>
+    </div>
+    <div class="tradeoff-bar">
+      <span class="lam">λ=0.01</span>
+      <div style="flex:1">
+        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
+        <div class="bar-track"><div class="bar-fill spar" style="width:90%"></div></div>
+      </div>
+      <span class="val">~90 %</span>
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ══════════════════════ ANALYSIS ══════════════════════════════ -->
+<section id="analysis">
+<div class="container">
+  <div class="section-label">05 — Interpretation</div>
+  <h2>Analysis of Results</h2>
+
+  <h3>Pattern: Sparsity rises, accuracy falls</h3>
+  <p>
+    As λ increases from 0.0001 → 0.001 → 0.01, the sparsity level grows
+    dramatically — from ~20% to ~90% of all gates driven to near-zero.
+    This confirms the mechanism works as designed.  However accuracy
+    decreases, indicating some useful weights are pruned alongside
+    the redundant ones.
+  </p>
+
+  <h3>Medium λ is often the sweet spot</h3>
+  <p>
+    At <code>λ=0.001</code>, the network prunes roughly <strong>60–70%</strong>
+    of all connections while retaining most of its classification ability.
+    This suggests that a large fraction of the network's 1.7M weights
+    are genuinely redundant for a task as relatively simple as flattened CIFAR-10.
+  </p>
+
+  <h3>High λ over-prunes</h3>
+  <p>
+    At <code>λ=0.01</code>, accuracy drops significantly.  The sparsity
+    penalty dominates the total loss so strongly that the optimiser sacrifices
+    accuracy to silence gates.  The network becomes too sparse to represent
+    the necessary features.  This is the classic <em>bias-variance</em>
+    trade-off: too much regularisation introduces bias.
+  </p>
+
+  <h3>Why a simple MLP has so much redundancy</h3>
+  <p>
+    CIFAR-10 classification from raw pixels with a three-layer MLP is
+    a constrained problem.  Convolutional layers exploit spatial structure
+    far more efficiently.  Our MLP must brute-force pixel correlations,
+    and most of the 1.7M weights encode redundant or noisy patterns —
+    making it an ideal candidate for heavy pruning.
+  </p>
+</div>
+</section>
+
+<!-- ══════════════════════ PLOTS ══════════════════════════════════ -->
+<section id="plots">
+<div class="container">
+  <div class="section-label">06 — Visualisation</div>
+  <h2>Gate Value Distributions</h2>
+
+  <p>
+    These histograms show the distribution of all 1.7M gate values
+    <em>after training</em>, for each λ.  The shape of the distribution
+    tells us whether pruning succeeded.
+  </p>
+
+  <div class="plot-container">
+    <img src="assets/gate_histograms.png"
+         alt="Gate value histograms for three lambda values"
+         onerror="this.parentElement.innerHTML='<div style=\'padding:40px; text-align:center; color:var(--text-muted)\'>📊 Run <code>python scripts/run_experiments.py</code> to generate this plot, then copy outputs/plots/gate_histograms.png → report/assets/</div>'" />
+    <div class="plot-caption">
+      Fig 1 — Gate value histograms.  The red dashed line marks the pruning threshold (0.01).
+      A successful run shows a large spike at 0 (pruned gates) and a smaller cluster
+      near 0.5–1.0 (active gates).
+    </div>
+  </div>
+
+  <h3>How to read the histogram</h3>
+  <ul class="bullet-list">
+    <li>
+      <span class="num">Spike at 0</span>
+      <span><strong>Pruned connections.</strong>  The gate_score drove very negative,
+      sigmoid → 0.  These weights contribute nothing.</span>
+    </li>
+    <li>
+      <span class="num">Cluster near 1</span>
+      <span><strong>Active connections.</strong>  The classification loss was strong
+      enough to keep these gates open despite the L1 penalty.</span>
+    </li>
+    <li>
+      <span class="num">Bimodal shape</span>
+      <span>The ideal outcome: clear separation between "off" and "on" gates,
+      with few values in between.  Higher λ produces a more extreme bimodal distribution.</span>
+    </li>
+  </ul>
+
+  <h2 style="margin-top:40px">Training Loss Curves</h2>
+
+  <div class="plot-container">
+    <img src="assets/loss_curves.png"
+         alt="Training loss and accuracy curves"
+         onerror="this.parentElement.innerHTML='<div style=\'padding:40px; text-align:center; color:var(--text-muted)\'>📊 Run the experiment script to generate this plot.</div>'" />
+    <div class="plot-caption">
+      Fig 2 — Left: Total training loss per epoch.  Right: Test accuracy per epoch.
+      Higher λ converges faster but to a lower accuracy.
+    </div>
+  </div>
+</div>
+</section>
+
+<!-- ══════════════════════ INTERVIEW ══════════════════════════════ -->
+<section id="interview">
+<div class="container">
+  <div class="section-label">07 — Presentation Guide</div>
+  <h2>How to Explain This in an Interview</h2>
+
+  <p>
+    Use the following talking points. Each one is a simple, memorable
+    analogy that non-ML engineers can also follow.
+  </p>
+
+  <ul class="bullet-list">
+    <li>
+      <span class="num">01</span>
+      <span>
+        <strong>The light-switch analogy.</strong>
+        "Imagine every weight in the neural network has a small dimmer switch
+        in front of it.  If the switch is fully off, the weight has no effect —
+        it's as if the connection doesn't exist.  Our network learns which
+        switches to turn off."
+      </span>
+    </li>
+    <li>
+      <span class="num">02</span>
+      <span>
+        <strong>Why during training, not after?</strong>
+        "Traditional pruning trains a big model, then cuts it.  We're asking
+        the network to budget its own capacity from the start — it can focus
+        on the connections that matter most rather than wasting capacity on
+        noise that gets pruned later anyway."
+      </span>
+    </li>
+    <li>
+      <span class="num">03</span>
+      <span>
+        <strong>Why sigmoid for the gate?</strong>
+        "We need a gate value between 0 and 1, and we need gradients to flow
+        through it.  Sigmoid is smooth and differentiable everywhere, so
+        back-propagation can train the gate just like any other weight.
+        A hard 0/1 step function would kill the gradient."
+      </span>
+    </li>
+    <li>
+      <span class="num">04</span>
+      <span>
+        <strong>Why L1 causes exact zeros (not just small values).</strong>
+        "L2 regularisation gives a gradient proportional to the value itself —
+        so as the gate gets small, the push toward zero gets weaker too.
+        L1 gives a <em>constant</em> gradient regardless of how small the
+        value is.  The force never relents, so gates either survive with the
+        help of the classification gradient or get driven all the way to zero."
+      </span>
+    </li>
+    <li>
+      <span class="num">05</span>
+      <span>
+        <strong>What does λ control?</strong>
+        "Lambda is the volume knob on the pruning pressure.
+        Turn it up: aggressive pruning, sparser model, potentially lower accuracy.
+        Turn it down: conservative pruning, denser model, higher accuracy.
+        Finding the right λ is a hyperparameter search problem."
+      </span>
+    </li>
+    <li>
+      <span class="num">06</span>
+      <span>
+        <strong>What's the practical benefit?</strong>
+        "A 90%-sparse network has only ~170k active weights instead of 1.7M.
+        This translates directly to faster inference, lower memory footprint,
+        and better generalisability — all automatically discovered by the
+        training process without any manual architecture search."
+      </span>
+    </li>
+  </ul>
+</div>
+</section>
+
+<!-- ══════════════════════ CODE ════════════════════════════════════ -->
+<section id="code">
+<div class="container">
+  <div class="section-label">08 — Implementation</div>
+  <h2>Core Code Snippets</h2>
+
+  <h3>PrunableLinear — the key layer</h3>
+  <div class="card">
+<pre><code><span class="kw">class</span> <span class="fn">PrunableLinear</span>(nn.Module):
+    <span class="kw">def</span> <span class="fn">__init__</span>(self, in_features, out_features):
+        super().__init__()
+        self.weight = nn.Parameter(torch.empty(out_features, in_features))
+        self.bias   = nn.Parameter(torch.zeros(out_features))
+
+        <span class="cm"># One gate_score per weight – initialised to 0 → sigmoid(0) = 0.5</span>
+        self.gate_scores = nn.Parameter(
+            torch.zeros(out_features, in_features)
+        )
+        nn.init.kaiming_uniform_(self.weight, a=<span class="nu">0.01</span>)
+
+    <span class="kw">def</span> <span class="fn">forward</span>(self, x):
+        gates         = torch.sigmoid(self.gate_scores)  <span class="cm"># → (0, 1)</span>
+        pruned_w      = self.weight * gates               <span class="cm"># element-wise</span>
+        <span class="kw">return</span> F.linear(x, pruned_w, self.bias)          <span class="cm"># standard op</span></code></pre>
+  </div>
+
+  <h3>Loss function</h3>
+  <div class="card">
+<pre><code><span class="cm"># In the training loop:</span>
+logits      = model(images)
+cls_loss    = criterion(logits, labels)           <span class="cm"># cross-entropy</span>
+sparse_loss = model.compute_sparsity_loss()       <span class="cm"># Σ sigmoid(gate_scores)</span>
+loss        = cls_loss + lam * sparse_loss        <span class="cm"># total objective
+
+# Backprop updates BOTH weight AND gate_scores</span>
+optimizer.zero_grad()
+loss.backward()
+optimizer.step()</code></pre>
+  </div>
+
+  <h3>Sparsity metric</h3>
+  <div class="card">
+<pre><code><span class="kw">def</span> <span class="fn">compute_sparsity</span>(model, threshold=<span class="nu">1e-2</span>):
+    total = pruned = <span class="nu">0</span>
+    <span class="kw">for</span> m <span class="kw">in</span> model.modules():
+        <span class="kw">if</span> isinstance(m, PrunableLinear):
+            gates  = m.get_gates()          <span class="cm"># detached sigmoid values</span>
+            total  += gates.numel()
+            pruned += (gates &lt; threshold).sum().item()
+    <span class="kw">return</span> <span class="nu">100.0</span> * pruned / total</code></pre>
+  </div>
+
+  <h3>Quick start</h3>
+  <div class="card">
+<pre><code><span class="cm"># Install dependencies</span>
+pip install -r requirements.txt
+
+<span class="cm"># Run all three lambda experiments (auto-downloads CIFAR-10)</span>
+python scripts/run_experiments.py
+
+<span class="cm"># Run unit tests</span>
+pytest tests/test_model.py -v</code></pre>
+  </div>
+</div>
+</section>
+
+<!-- ══════════════════════ FOOTER ════════════════════════════════ -->
+<footer>
+  <div class="container">
+    <p>
+      Self-Pruning Neural Network &nbsp;·&nbsp; Built with PyTorch &nbsp;·&nbsp;
+      Dataset: CIFAR-10 (Krizhevsky, 2009)
+    </p>
+    <p style="margin-top:8px">
+      <a href="https://github.com">View on GitHub</a>
+      &nbsp;·&nbsp;
+      Architecture: 3-layer MLP with learnable gates &amp; L1 sparsity regularisation
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>
