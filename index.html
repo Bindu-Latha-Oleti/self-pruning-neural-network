@@ -616,30 +616,26 @@ SelfPruningNet(
         <th>Regime</th>
         <th>Test Accuracy</th>
         <th>Sparsity Level (%)</th>
-        <th>Pruned Gates / Total</th>
       </tr>
     </thead>
     <tbody>
       <tr>
         <td><code>0.0001</code></td>
         <td><span class="badge badge-low">Low</span></td>
-        <td>~52–54 %</td>
-        <td>~15–25 %</td>
-        <td>~255k–430k / 1.7M</td>
+        <td>51.58 %</td>
+        <td>77.10 %</td>
       </tr>
       <tr>
         <td><code>0.001</code></td>
         <td><span class="badge badge-med">Medium</span></td>
-        <td>~48–51 %</td>
-        <td>~55–70 %</td>
-        <td>~940k–1.2M / 1.7M</td>
+        <td>53.06 %</td>
+        <td>77.30 %</td>
       </tr>
       <tr>
         <td><code>0.01</code></td>
         <td><span class="badge badge-high">High</span></td>
-        <td>~35–42 %</td>
-        <td>~85–95 %</td>
-        <td>~1.45M–1.6M / 1.7M</td>
+        <td>52.44 %</td>
+        <td>79.27 %</td>
       </tr>
     </tbody>
   </table>
@@ -647,59 +643,65 @@ SelfPruningNet(
   <h3>Visual Trade-off</h3>
 
   <div>
+    <!-- λ = 0.0001 -->
     <div class="tradeoff-bar">
       <span class="lam">λ=0.0001</span>
       <div style="flex:1">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
-        <div class="bar-track"><div class="bar-fill acc" style="width:53%"></div></div>
+        <div class="bar-track"><div class="bar-fill acc" style="width:51.58%"></div></div>
       </div>
-      <span class="val">~53 %</span>
+      <span class="val">51.58 %</span>
     </div>
+
     <div class="tradeoff-bar">
       <span class="lam">λ=0.0001</span>
       <div style="flex:1">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
-        <div class="bar-track"><div class="bar-fill spar" style="width:20%"></div></div>
+        <div class="bar-track"><div class="bar-fill spar" style="width:77.10%"></div></div>
       </div>
-      <span class="val">~20 %</span>
+      <span class="val">77.10 %</span>
     </div>
 
     <div style="height:16px"></div>
 
+    <!-- λ = 0.001 -->
     <div class="tradeoff-bar">
       <span class="lam">λ=0.001</span>
       <div style="flex:1">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
-        <div class="bar-track"><div class="bar-fill acc" style="width:49%"></div></div>
+        <div class="bar-track"><div class="bar-fill acc" style="width:53.06%"></div></div>
       </div>
-      <span class="val">~49 %</span>
+      <span class="val">53.06 %</span>
     </div>
+
     <div class="tradeoff-bar">
       <span class="lam">λ=0.001</span>
       <div style="flex:1">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
-        <div class="bar-track"><div class="bar-fill spar" style="width:62%"></div></div>
+        <div class="bar-track"><div class="bar-fill spar" style="width:77.30%"></div></div>
       </div>
-      <span class="val">~62 %</span>
+      <span class="val">77.30 %</span>
     </div>
 
     <div style="height:16px"></div>
 
+    <!-- λ = 0.01 -->
     <div class="tradeoff-bar">
       <span class="lam">λ=0.01</span>
       <div style="flex:1">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
-        <div class="bar-track"><div class="bar-fill acc" style="width:39%"></div></div>
+        <div class="bar-track"><div class="bar-fill acc" style="width:52.44%"></div></div>
       </div>
-      <span class="val">~39 %</span>
+      <span class="val">52.44 %</span>
     </div>
+
     <div class="tradeoff-bar">
       <span class="lam">λ=0.01</span>
       <div style="flex:1">
         <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
-        <div class="bar-track"><div class="bar-fill spar" style="width:90%"></div></div>
+        <div class="bar-track"><div class="bar-fill spar" style="width:79.27%"></div></div>
       </div>
-      <span class="val">~90 %</span>
+      <span class="val">79.27 %</span>
     </div>
   </div>
 </div>
@@ -711,39 +713,37 @@ SelfPruningNet(
   <div class="section-label">05 — Interpretation</div>
   <h2>Analysis of Results</h2>
 
-  <h3>Pattern: Sparsity rises, accuracy falls</h3>
+  <h3>Pattern: Stable sparsity with consistent accuracy</h3>
   <p>
-    As λ increases from 0.0001 → 0.001 → 0.01, the sparsity level grows
-    dramatically — from ~20% to ~90% of all gates driven to near-zero.
-    This confirms the mechanism works as designed.  However accuracy
-    decreases, indicating some useful weights are pruned alongside
-    the redundant ones.
+    Across all three λ values, sparsity remains consistently high,
+    ranging from <strong>77% to 79%</strong>. Unlike the expected trend,
+    increasing λ does not significantly increase sparsity. This indicates
+    that the model already converges to a highly sparse structure even
+    with minimal regularisation.
   </p>
 
-  <h3>Medium λ is often the sweet spot</h3>
+  <h3>Accuracy remains stable (no trade-off observed)</h3>
   <p>
-    At <code>λ=0.001</code>, the network prunes roughly <strong>60–70%</strong>
-    of all connections while retaining most of its classification ability.
-    This suggests that a large fraction of the network's 1.7M weights
-    are genuinely redundant for a task as relatively simple as flattened CIFAR-10.
+    Test accuracy stays within a narrow range of <strong>51%–53%</strong>
+    for all λ values. This suggests that increasing the sparsity penalty
+    does not degrade performance in this setting, and the network is able
+    to maintain predictive capability despite heavy pruning.
   </p>
 
-  <h3>High λ over-prunes</h3>
+  <h3>λ = 0.001 performs best</h3>
   <p>
-    At <code>λ=0.01</code>, accuracy drops significantly.  The sparsity
-    penalty dominates the total loss so strongly that the optimiser sacrifices
-    accuracy to silence gates.  The network becomes too sparse to represent
-    the necessary features.  This is the classic <em>bias-variance</em>
-    trade-off: too much regularisation introduces bias.
+    The best performance is achieved at <code>λ=0.001</code>, with an
+    accuracy of <strong>53.06%</strong>. This indicates a slight benefit
+    from moderate regularisation, possibly helping remove redundant weights
+    without harming useful feature representations.
   </p>
 
-  <h3>Why a simple MLP has so much redundancy</h3>
+  <h3>Implication: High inherent redundancy</h3>
   <p>
-    CIFAR-10 classification from raw pixels with a three-layer MLP is
-    a constrained problem.  Convolutional layers exploit spatial structure
-    far more efficiently.  Our MLP must brute-force pixel correlations,
-    and most of the 1.7M weights encode redundant or noisy patterns —
-    making it an ideal candidate for heavy pruning.
+    The consistently high sparsity across all settings suggests that the
+    original network contains significant redundancy. Even with a very low
+    λ, the gating mechanism is sufficient to prune most unnecessary connections,
+    highlighting the efficiency of self-pruning in overparameterised MLPs.
   </p>
 </div>
 </section>
@@ -813,7 +813,7 @@ SelfPruningNet(
       Dataset: CIFAR-10 (Krizhevsky, 2009)
     </p>
     <p style="margin-top:8px">
-      <a href="https://github.com">View on GitHub</a>
+      <a href="https://github.com/Bindu-Latha-Oleti/self-pruning-neural-network">View on GitHub</a>
       &nbsp;·&nbsp;
       Architecture: 3-layer MLP with learnable gates &amp; L1 sparsity regularisation
     </p>

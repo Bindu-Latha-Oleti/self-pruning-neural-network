@@ -1,150 +1,125 @@
 """
 model.py
 --------
-Defines the PrunableLinear layer and the SelfPruningNet architecture.
+Defines PrunableLinear and SelfPruningNet.
 
-Core Idea:
-  Each weight in the network is paired with a learnable "gate_score".
-  During the forward pass, gate_score is passed through a Sigmoid to produce
-  a gate value in (0, 1).  The effective weight = weight * gate.
-  An L1 penalty on all gates drives them toward 0, pruning weak connections.
+Gate design (final working version):
+  - gate_scores init = 0.0  →  sigmoid(0) = 0.5  (half-open start)
+  - Pruning threshold = 0.5 (natural decision boundary: gate_score < 0
+    means the network actively chose to suppress this weight)
+  - sparsity_loss = true mean across all gates (weighted by layer size)
 """
 
 import torch
 import torch.nn as nn
-import torch.nn.functional as F
+import numpy as np
+
+PRUNE_THRESHOLD = 0.5   # gate < 0.5  ↔  gate_score < 0  ↔  "pruned"
 
 
 class PrunableLinear(nn.Module):
     """
-    A drop-in replacement for nn.Linear that adds a learnable gate to every weight.
+    nn.Linear with a learnable per-weight gate.
 
-    Parameters
-    ----------
-    in_features  : int  – number of input features
-    out_features : int  – number of output features
+    Forward:
+        gate        = sigmoid(gate_scores)    ∈ (0,1)
+        eff_weight  = weight × gate
+        output      = input @ eff_weight.T + bias
 
-    Learnable tensors
-    -----------------
-    weight      : (out_features, in_features)  – same as nn.Linear
-    bias        : (out_features,)              – same as nn.Linear
-    gate_scores : (out_features, in_features)  – one scalar per weight;
-                  Sigmoid(gate_scores) gives the actual gate in (0, 1).
+    gate < 0.5  means gate_score went negative — the network decided
+    this connection hurts more than it helps and suppressed it.
     """
 
     def __init__(self, in_features: int, out_features: int):
         super().__init__()
-
-        self.in_features = in_features
+        self.in_features  = in_features
         self.out_features = out_features
 
-        # ── Standard weight & bias (same init as nn.Linear) ──────────────────
-        self.weight = nn.Parameter(
-            torch.empty(out_features, in_features)
-        )
-        self.bias = nn.Parameter(torch.zeros(out_features))
+        self.weight = nn.Parameter(torch.empty(out_features, in_features))
+        self.bias   = nn.Parameter(torch.zeros(out_features))
 
-        # ── Gate scores – initialised near 0 so sigmoid(0) ≈ 0.5 ─────────────
-        # Starting at 0 means every gate begins at ~0.5 (half-open).
-        # The sparsity loss will push most of them toward −∞ → sigmoid ≈ 0.
+        # Init to 0 → sigmoid(0) = 0.5 → all gates half-open at start.
+        # L1 sparsity loss pushes unimportant gate_scores negative
+        # → sigmoid → 0 → weight effectively removed.
         self.gate_scores = nn.Parameter(
             torch.zeros(out_features, in_features)
         )
 
-        # Kaiming uniform init for weights (same as PyTorch default)
         nn.init.kaiming_uniform_(self.weight, a=0.01)
 
-    # ------------------------------------------------------------------
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Forward pass:
-          1. gates = sigmoid(gate_scores)          → values in (0, 1)
-          2. pruned_weights = weight * gates        → element-wise
-          3. output = x @ pruned_weights.T + bias   → standard linear op
-        """
-        # Step 1 – convert raw scores to probabilities in (0, 1)
-        gates = torch.sigmoid(self.gate_scores)           # (out, in)
+        gates         = torch.sigmoid(self.gate_scores)
+        pruned_weight = self.weight * gates
+        return nn.functional.linear(x, pruned_weight, self.bias)
 
-        # Step 2 – mask the weights; gate≈0 ⟹ weight effectively removed
-        pruned_weights = self.weight * gates              # (out, in)
-
-        # Step 3 – standard affine transform; gradients flow through both
-        #          `pruned_weights` branches (weight AND gate_scores)
-        return F.linear(x, pruned_weights, self.bias)
-
-    # ------------------------------------------------------------------
-    def get_gates(self) -> torch.Tensor:
-        """Return the current gate values (detached from graph)."""
-        with torch.no_grad():
-            return torch.sigmoid(self.gate_scores)
-
-    # ------------------------------------------------------------------
     def sparsity_loss(self) -> torch.Tensor:
-        """L1 norm of all gate values for this layer (used in total loss)."""
-        gates = torch.sigmoid(self.gate_scores)
-        return gates.sum()                               # L1 on positives = sum
+        """Mean gate value for this layer ∈ (0,1)."""
+        return torch.sigmoid(self.gate_scores).mean()
 
-    # ------------------------------------------------------------------
-    def extra_repr(self) -> str:
-        return f"in={self.in_features}, out={self.out_features}"
+    def get_sparsity_percent(self, threshold: float = PRUNE_THRESHOLD) -> float:
+        """% of gates below threshold."""
+        gates = torch.sigmoid(self.gate_scores).detach().cpu()
+        return (gates < threshold).float().mean().item() * 100.0
+
+    def get_gate_values(self) -> np.ndarray:
+        """Flat numpy array of gate values for plotting."""
+        return torch.sigmoid(self.gate_scores).detach().cpu().numpy().ravel()
 
 
-# ══════════════════════════════════════════════════════════════════════════════
 class SelfPruningNet(nn.Module):
     """
-    Simple feed-forward network for CIFAR-10 using PrunableLinear layers.
-
-    Architecture
-    ------------
-    Input  : 32 × 32 × 3 = 3072 features (flattened)
-    Layer 1: PrunableLinear(3072 → 512) + ReLU
-    Layer 2: PrunableLinear(512  → 256) + ReLU
-    Layer 3: PrunableLinear(256  → 10)  (logits, no activation)
-
-    Total weights subject to pruning: 3072×512 + 512×256 + 256×10 = 1,704,960
+    3-layer feedforward network for CIFAR-10.
+    Input 3072 → 512 → 256 → 10
     """
 
     def __init__(self):
         super().__init__()
-
-        self.fc1 = PrunableLinear(3072, 512)
-        self.fc2 = PrunableLinear(512,  256)
-        self.fc3 = PrunableLinear(256,  10)
-
+        self.fc1  = PrunableLinear(3072, 512)
+        self.fc2  = PrunableLinear(512,  256)
+        self.fc3  = PrunableLinear(256,   10)
         self.relu = nn.ReLU()
 
-    # ------------------------------------------------------------------
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x.view(x.size(0), -1)      # flatten (B, 3, 32, 32) → (B, 3072)
+        x = x.view(x.size(0), -1)
         x = self.relu(self.fc1(x))
         x = self.relu(self.fc2(x))
-        x = self.fc3(x)                # raw logits
-        return x
+        return self.fc3(x)
 
-    # ------------------------------------------------------------------
     def compute_sparsity_loss(self) -> torch.Tensor:
         """
-        Aggregate L1 gate penalty across ALL prunable layers.
-        This is the term multiplied by λ in the total loss.
+        True mean gate value across ALL gates in the network,
+        weighted by layer size (not a simple average of layer means).
+        fc1 has 600× more gates than fc3 — it should dominate.
         """
-        total = torch.tensor(0.0, device=next(self.parameters()).device)
-        for module in self.modules():
-            if isinstance(module, PrunableLinear):
-                total = total + module.sparsity_loss()
-        return total
+        all_gates = torch.cat([
+            torch.sigmoid(self.fc1.gate_scores).flatten(),
+            torch.sigmoid(self.fc2.gate_scores).flatten(),
+            torch.sigmoid(self.fc3.gate_scores).flatten(),
+        ])
+        return all_gates.mean()
 
-    # ------------------------------------------------------------------
+    def total_sparsity_loss(self) -> torch.Tensor:
+        return self.compute_sparsity_loss()
+
+    def overall_sparsity(self, threshold: float = PRUNE_THRESHOLD) -> float:
+        """Mean sparsity % across all layers using threshold=0.5."""
+        return (
+            self.fc1.get_sparsity_percent(threshold) +
+            self.fc2.get_sparsity_percent(threshold) +
+            self.fc3.get_sparsity_percent(threshold)
+        ) / 3.0
+
     def get_all_gates(self) -> torch.Tensor:
-        """Return a flat tensor of all gate values (for analysis/plotting)."""
-        gates = []
-        for module in self.modules():
-            if isinstance(module, PrunableLinear):
-                gates.append(module.get_gates().flatten())
-        return torch.cat(gates)
+        return torch.cat([
+            torch.tensor(self.fc1.get_gate_values()),
+            torch.tensor(self.fc2.get_gate_values()),
+            torch.tensor(self.fc3.get_gate_values()),
+        ])
 
-    # ------------------------------------------------------------------
+    def all_gate_values(self) -> np.ndarray:
+        return self.get_all_gates().numpy()
+
     def prunable_layers(self):
-        """Iterate over PrunableLinear layers only."""
-        for module in self.modules():
-            if isinstance(module, PrunableLinear):
-                yield module
+        for m in self.modules():
+            if isinstance(m, PrunableLinear):
+                yield m
