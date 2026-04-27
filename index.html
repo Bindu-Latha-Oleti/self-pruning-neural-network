@@ -620,90 +620,89 @@ SelfPruningNet(
     </thead>
     <tbody>
       <tr>
-        <td><code>0.0001</code></td>
+        <td><code>1e-06</code></td>
         <td><span class="badge badge-low">Low</span></td>
-        <td>51.58 %</td>
-        <td>77.10 %</td>
+        <td>49.91 %</td>
+        <td>92.33 %</td>
       </tr>
       <tr>
-        <td><code>0.001</code></td>
+        <td><code>1e-05</code></td>
         <td><span class="badge badge-med">Medium</span></td>
-        <td>53.06 %</td>
-        <td>77.30 %</td>
+        <td>46.45 %</td>
+        <td>99.04 %</td>
       </tr>
       <tr>
-        <td><code>0.01</code></td>
+        <td><code>0.0001</code></td>
         <td><span class="badge badge-high">High</span></td>
-        <td>52.44 %</td>
-        <td>79.27 %</td>
+        <td>26.68 %</td>
+        <td>99.98 %</td>
       </tr>
     </tbody>
   </table>
 
   <h3>Visual Trade-off</h3>
 
-  <div>
-    <!-- λ = 0.0001 -->
-    <div class="tradeoff-bar">
-      <span class="lam">λ=0.0001</span>
-      <div style="flex:1">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
-        <div class="bar-track"><div class="bar-fill acc" style="width:51.58%"></div></div>
-      </div>
-      <span class="val">51.58 %</span>
+  <!-- λ = 1e-06 -->
+  <div class="tradeoff-bar">
+    <span class="lam">λ=1e-06</span>
+    <div style="flex:1">
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
+      <div class="bar-track"><div class="bar-fill acc" style="width:49.91%"></div></div>
     </div>
-
-    <div class="tradeoff-bar">
-      <span class="lam">λ=0.0001</span>
-      <div style="flex:1">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
-        <div class="bar-track"><div class="bar-fill spar" style="width:77.10%"></div></div>
-      </div>
-      <span class="val">77.10 %</span>
-    </div>
-
-    <div style="height:16px"></div>
-
-    <!-- λ = 0.001 -->
-    <div class="tradeoff-bar">
-      <span class="lam">λ=0.001</span>
-      <div style="flex:1">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
-        <div class="bar-track"><div class="bar-fill acc" style="width:53.06%"></div></div>
-      </div>
-      <span class="val">53.06 %</span>
-    </div>
-
-    <div class="tradeoff-bar">
-      <span class="lam">λ=0.001</span>
-      <div style="flex:1">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
-        <div class="bar-track"><div class="bar-fill spar" style="width:77.30%"></div></div>
-      </div>
-      <span class="val">77.30 %</span>
-    </div>
-
-    <div style="height:16px"></div>
-
-    <!-- λ = 0.01 -->
-    <div class="tradeoff-bar">
-      <span class="lam">λ=0.01</span>
-      <div style="flex:1">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
-        <div class="bar-track"><div class="bar-fill acc" style="width:52.44%"></div></div>
-      </div>
-      <span class="val">52.44 %</span>
-    </div>
-
-    <div class="tradeoff-bar">
-      <span class="lam">λ=0.01</span>
-      <div style="flex:1">
-        <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
-        <div class="bar-track"><div class="bar-fill spar" style="width:79.27%"></div></div>
-      </div>
-      <span class="val">79.27 %</span>
-    </div>
+    <span class="val">49.91 %</span>
   </div>
+
+  <div class="tradeoff-bar">
+    <span class="lam">λ=1e-06</span>
+    <div style="flex:1">
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
+      <div class="bar-track"><div class="bar-fill spar" style="width:92.33%"></div></div>
+    </div>
+    <span class="val">92.33 %</span>
+  </div>
+
+  <div style="height:16px"></div>
+
+  <!-- λ = 1e-05 -->
+  <div class="tradeoff-bar">
+    <span class="lam">λ=1e-05</span>
+    <div style="flex:1">
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
+      <div class="bar-track"><div class="bar-fill acc" style="width:46.45%"></div></div>
+    </div>
+    <span class="val">46.45 %</span>
+  </div>
+
+  <div class="tradeoff-bar">
+    <span class="lam">λ=1e-05</span>
+    <div style="flex:1">
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
+      <div class="bar-track"><div class="bar-fill spar" style="width:99.04%"></div></div>
+    </div>
+    <span class="val">99.04 %</span>
+  </div>
+
+  <div style="height:16px"></div>
+
+  <!-- λ = 0.0001 -->
+  <div class="tradeoff-bar">
+    <span class="lam">λ=0.0001</span>
+    <div style="flex:1">
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Accuracy</div>
+      <div class="bar-track"><div class="bar-fill acc" style="width:26.68%"></div></div>
+    </div>
+    <span class="val">26.68 %</span>
+  </div>
+
+  <div class="tradeoff-bar">
+    <span class="lam">λ=0.0001</span>
+    <div style="flex:1">
+      <div style="font-size:11px; color:var(--text-muted); margin-bottom:4px">Sparsity</div>
+      <div class="bar-track"><div class="bar-fill spar" style="width:99.98%"></div></div>
+    </div>
+    <span class="val">99.98 %</span>
+  </div>
+
 </div>
 </section>
 
@@ -713,37 +712,35 @@ SelfPruningNet(
   <div class="section-label">05 — Interpretation</div>
   <h2>Analysis of Results</h2>
 
-  <h3>Pattern: Stable sparsity with consistent accuracy</h3>
+  <h3>Pattern: Strong sparsity–accuracy trade-off</h3>
   <p>
-    Across all three λ values, sparsity remains consistently high,
-    ranging from <strong>77% to 79%</strong>. Unlike the expected trend,
-    increasing λ does not significantly increase sparsity. This indicates
-    that the model already converges to a highly sparse structure even
-    with minimal regularisation.
+    A clear trend emerges across the three λ values: as λ increases,
+    sparsity rises dramatically while accuracy drops. Sparsity ranges
+    from <strong>92% to nearly 100%</strong>, showing that the L1 penalty
+    aggressively prunes the network.
   </p>
 
-  <h3>Accuracy remains stable (no trade-off observed)</h3>
+  <h3>Accuracy degrades with higher λ</h3>
   <p>
-    Test accuracy stays within a narrow range of <strong>51%–53%</strong>
-    for all λ values. This suggests that increasing the sparsity penalty
-    does not degrade performance in this setting, and the network is able
-    to maintain predictive capability despite heavy pruning.
+    Test accuracy decreases from <strong>49.91%</strong> at λ=1e-06 to
+    <strong>26.68%</strong> at λ=0.0001. This confirms the expected trade-off:
+    excessive regularisation removes not only redundant weights but also
+    important connections, harming performance.
   </p>
 
-  <h3>λ = 0.001 performs best</h3>
+  <h3>Best balance at λ = 1e-06</h3>
   <p>
-    The best performance is achieved at <code>λ=0.001</code>, with an
-    accuracy of <strong>53.06%</strong>. This indicates a slight benefit
-    from moderate regularisation, possibly helping remove redundant weights
-    without harming useful feature representations.
+    The best performance is achieved at <code>λ=1e-06</code>, which maintains
+    relatively high accuracy while still achieving significant sparsity
+    (<strong>92.33%</strong>). This suggests that a very small sparsity penalty
+    is sufficient for effective pruning in this architecture.
   </p>
 
-  <h3>Implication: High inherent redundancy</h3>
+  <h3>High λ leads to over-pruning</h3>
   <p>
-    The consistently high sparsity across all settings suggests that the
-    original network contains significant redundancy. Even with a very low
-    λ, the gating mechanism is sufficient to prune most unnecessary connections,
-    highlighting the efficiency of self-pruning in overparameterised MLPs.
+    At λ=0.0001, the network reaches nearly <strong>100% sparsity</strong>,
+    effectively disabling most connections. This results in a sharp drop in
+    accuracy (~26%), indicating severe underfitting due to over-pruning.
   </p>
 </div>
 </section>

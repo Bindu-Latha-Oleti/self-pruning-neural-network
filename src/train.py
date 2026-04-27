@@ -1,17 +1,21 @@
 """
 train.py
 --------
-Training loop for the Self-Pruning Neural Network.
+Training loop exactly matching the question specification.
 
-Total Loss = CrossEntropyLoss + λ * sparsity_loss
-                                      ↑
-                           MEAN gate value ∈ (0,1)  ← v2 fix
-                           (was raw SUM → λ had no effect)
+Total Loss = CrossEntropyLoss + λ * SparsityLoss
 
-λ controls the sparsity-accuracy trade-off:
-  λ = 0.0001 → mild pruning pressure
-  λ = 0.001  → balanced compression / accuracy
-  λ = 0.01   → aggressive pruning
+Where SparsityLoss = SUM of all sigmoid(gate_scores) across all layers.
+
+The key insight the question is testing:
+  - Large λ → large sparsity penalty → optimizer drives more gates to 0
+  - Small λ → small sparsity penalty → gates stay open → higher accuracy
+
+With SUM-based sparsity loss, λ values must be very small (1e-5 to 1e-6)
+to balance against the CE loss of ~2.3 over 1.7M gates.
+
+Gate LR is set much higher than weight LR so gate_scores move fast
+enough to cross the 0.01 threshold within 15 epochs.
 """
 
 import time
@@ -24,16 +28,7 @@ from src.model import SelfPruningNet
 from src.utils import compute_accuracy, compute_sparsity
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-def train_one_epoch(
-    model: SelfPruningNet,
-    train_loader,
-    optimizer,
-    criterion: nn.Module,
-    lam: float,
-    device: torch.device,
-) -> Dict[str, float]:
-    """One full pass over the training data. Returns average losses."""
+def train_one_epoch(model, train_loader, optimizer, criterion, lam, device):
     model.train()
     total_cls = total_sparse = total_loss_sum = 0.0
     n_batches = len(train_loader)
@@ -41,17 +36,17 @@ def train_one_epoch(
     for images, labels in train_loader:
         images, labels = images.to(device), labels.to(device)
 
-        # ── Forward ──────────────────────────────────────────────────
-        logits    = model(images)
-        cls_loss  = criterion(logits, labels)
+        logits      = model(images)
+        cls_loss    = criterion(logits, labels)
 
-        # sparsity_loss() returns a MEAN in (0,1) — λ scales it directly
+        # SparsityLoss = SUM of all gate values (L1 norm as per question)
         sparse_loss = model.compute_sparsity_loss()
-        loss        = cls_loss + lam * sparse_loss
 
-        # ── Backward ─────────────────────────────────────────────────
+        # Total Loss = CE + λ * SparsityLoss
+        loss = cls_loss + lam * sparse_loss
+
         optimizer.zero_grad()
-        loss.backward()        # grads flow into weight AND gate_scores
+        loss.backward()
         optimizer.step()
 
         total_cls      += cls_loss.item()
@@ -59,13 +54,12 @@ def train_one_epoch(
         total_loss_sum += loss.item()
 
     return {
-        "cls_loss":    total_cls    / n_batches,
-        "sparse_loss": total_sparse / n_batches,
+        "cls_loss":    total_cls      / n_batches,
+        "sparse_loss": total_sparse   / n_batches,
         "total_loss":  total_loss_sum / n_batches,
     }
 
 
-# ─────────────────────────────────────────────────────────────────────────────
 def train_model(
     lam: float,
     train_loader,
@@ -75,44 +69,34 @@ def train_model(
     device: torch.device = None,
     verbose: bool = True,
 ) -> Dict:
-    """
-    Full training run for one λ value.
-
-    Returns dict with:
-        lam, history, test_accuracy, sparsity, gate_values, model
-    """
     if device is None:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     model = SelfPruningNet().to(device)
 
-    # Two-group optimiser:
-    #   weights     → lr=1e-3, small L2 regularisation
-    #   gate_scores → lr=0.1 (100× higher), NO weight decay
+    # Two param groups:
+    #   weights     → normal lr=1e-3
+    #   gate_scores → lr=1.0 (much higher so gates actually move to 0)
     #
-    # WHY 100×?
-    #   Gates start at sigmoid(2.0) ≈ 0.88 and must reach < 0.01.
-    #   The sparsity gradient per gate ≈ λ × sigmoid_derivative ≈ tiny.
-    #   A 100× gate LR means gate_scores drop ~0.1 per step instead of
-    #   0.001, so they cross the threshold within 15 epochs.
+    # With SUM-based loss: gradient per gate = λ × sigmoid_derivative ≈ λ × 0.25
+    # For λ=1e-5: gradient ≈ 2.5e-6, needs lr=1.0 to move meaningfully per step
     gate_params   = [p for n, p in model.named_parameters() if 'gate' in n]
     weight_params = [p for n, p in model.named_parameters() if 'gate' not in n]
-    optimizer = torch.optim.Adam([
-        {'params': weight_params, 'lr': lr,    'weight_decay': 1e-4},
-        {'params': gate_params,   'lr': 0.1,   'weight_decay': 0.0},
-    ])
-    criterion = nn.CrossEntropyLoss()
 
-    # LR schedule: halve at epochs 8 and 12
+    optimizer = torch.optim.Adam([
+        {'params': weight_params, 'lr': lr,  'weight_decay': 1e-4},
+        {'params': gate_params,   'lr': 1.0, 'weight_decay': 0.0},
+    ])
+
     scheduler = torch.optim.lr_scheduler.MultiStepLR(
         optimizer, milestones=[8, 12], gamma=0.5
     )
-
+    criterion = nn.CrossEntropyLoss()
     history: List[Dict] = []
 
     if verbose:
         print(f"\n{'─'*60}")
-        print(f"  Training  λ = {lam}  (gate init=2.0, mean-normalised loss)")
+        print(f"  Training  λ = {lam}")
         print(f"{'─'*60}")
 
     for epoch in range(1, epochs + 1):
@@ -135,18 +119,17 @@ def train_model(
 
         if verbose:
             print(
-                f"  Ep {epoch:02d}/{epochs} | "
+                f"  Ep {epoch:>2}/{epochs} | "
                 f"Total={metrics['total_loss']:.4f}  "
                 f"CE={metrics['cls_loss']:.4f}  "
-                f"Sparse={metrics['sparse_loss']:.4f} | "
+                f"Sparse={metrics['sparse_loss']:.1f} | "
                 f"Acc={test_acc:.1f}%  Sparsity={sparsity:.1f}%  "
                 f"({metrics['elapsed_s']}s)"
             )
 
-    # ── Final evaluation ──────────────────────────────────────────────
     final_acc      = compute_accuracy(model, test_loader, device)
     final_sparsity = compute_sparsity(model)
-    gate_values    = model.get_all_gates().cpu().numpy()
+    gate_values    = model.all_gate_values()
 
     if verbose:
         print(f"\n  ✓  Test Accuracy : {final_acc:.2f}%")
